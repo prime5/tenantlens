@@ -1,5 +1,7 @@
 # TenantLens
 
+[![CI](https://github.com/prime5/tenantlens/actions/workflows/ci.yml/badge.svg)](https://github.com/prime5/tenantlens/actions/workflows/ci.yml)
+
 A small multi-tenant BI stack in Swift: **ETL pipeline → tenant-scoped warehouse → SwiftUI + Swift Charts dashboard**, with a test strategy built around one idea: every number is checked against an independent oracle, never against the system's own output.
 
 ## What's here
@@ -42,5 +44,5 @@ See [`docs/DESIGN.md`](docs/DESIGN.md) for the architecture, the per-phase decis
 | 3 | SwiftUI dashboard with Swift Charts | Done |
 | 4 | XCUITest: UI values reconciled against the warehouse | Done |
 | 4.5 | Memory: measure, fix, guard (XCTMemoryMetric, leak tests). CSV parser peak 273 MB to 53 MB and 3.3x faster on 300k rows; pipeline 25% faster | Done |
-| 5 | CI on GitHub Actions (macOS) | Planned |
+| 5 | CI on GitHub Actions (macOS): SwiftPM, Bazel and XCUITest jobs, flaky-test report | In progress |
 | 6 | Natural-language → query, evaluated with a golden set | Stretch |

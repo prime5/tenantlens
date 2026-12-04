@@ -100,6 +100,15 @@ Benchmark: 300k orders (12.67 MB CSV), release build, `XCTMemoryMetric` + `XCTCl
 - **Not fixed (known):** per-row dictionaries and per-stage copies. Next step: fixed-layout row structs or a columnar layout, and streaming stages instead of whole-batch arrays.
 - **Guards:** weak-reference leak tests for `SQLiteWarehouse`, `SQLiteDB` and `Warehouse` (plus a test proving the check catches a deliberate retain cycle); a UI test measuring the app's memory under repeated tenant switching (`XCTMemoryMetric(application:)`).
 
+## Phase 5 decisions
+
+- **GitHub Actions, `macos-latest`, on every push to `main` and every pull request.** Free for a public repo.
+- **Three parallel jobs**: `swift test`; `bazel test //...` with disk and repository caches; XCUITest via XcodeGen + `xcodebuild test`.
+- **The UI job gates the build.** If a hosted runner cannot grant the Accessibility permission UI tests need, it is switched to allowed-to-fail and the reason recorded here.
+- **Flaky tests are surfaced, not hidden**: failed UI tests are retried once (`-retry-tests-on-failure -test-iterations 2`), and `scripts/flaky_report.py` writes passed / flaky / failed / skipped to the job summary.
+- **Evidence**: the `.xcresult` bundle (with failure screenshots) and the raw log are uploaded on every run.
+- **Benchmarks stay out of CI**: shared hosted hardware makes memory and time too noisy to gate on; they run locally (`TENANTLENS_PERF=1`).
+
 ## Honest notes
 
 - Phase 0+1 verified on macOS with both `swift test` and `bazel test //...`. Phase 2 code was written without a local compile; first action is `swift test`.

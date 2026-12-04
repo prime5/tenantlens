@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to the same branch cancels the run in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  swiftpm:
+    name: SwiftPM (swift test)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: xcodebuild -version && swift --version
+      - name: swift test
+        run: swift test
+
+  bazel:
+    name: Bazel (bazel test //...)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore Bazel caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/bazel-disk
+            ~/.cache/bazel-repo
+            ~/Library/Caches/bazelisk
+          key: bazel-${{ runner.os }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}
+          restore-keys: bazel-${{ runner.os }}-
+      - name: Ensure bazelisk
+        run: command -v bazel || brew install bazelisk
+      - name: bazel test
+        run: |
+          bazel test //... \
+            --disk_cache="$HOME/.cache/bazel-disk" \
+            --repository_cache="$HOME/.cache/bazel-repo"
+
+  ui-tests:
+    name: XCUITest reconciliation
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd Apps/Dashboard && xcodegen generate
+      - name: xcodebuild test (failed tests retried once)
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project Apps/Dashboard/TenantLensDashboard.xcodeproj \
+            -scheme TenantLensDashboard \
+            -destination 'platform=macOS' \
+            -resultBundlePath TestResults.xcresult \
+            -retry-tests-on-failure -test-iterations 2 \
+            2>&1 | tee xcodebuild.log
+      - name: Stability report (flaky = failed, then passed on retry)
+        if: always()
+        run: python3 scripts/flaky_report.py xcodebuild.log >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload results (screenshots of failing steps live in the .xcresult)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-test-results
+          path: |
+            TestResults.xcresult
+            xcodebuild.log
+          if-no-files-found: warn
