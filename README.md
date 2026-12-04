@@ -41,6 +41,6 @@ See [`docs/DESIGN.md`](docs/DESIGN.md) for the architecture, the per-phase decis
 | 2 | SQLite warehouse, incremental loads, schema contract | Done |
 | 3 | SwiftUI dashboard with Swift Charts | Done |
 | 4 | XCUITest: UI values reconciled against the warehouse | Done |
-| 4.5 | Memory: measure, fix, guard (XCTMemoryMetric, leak tests) | In progress |
+| 4.5 | Memory: measure, fix, guard (XCTMemoryMetric, leak tests). CSV parser peak 273 MB to 53 MB and 3.3x faster on 300k rows; pipeline 25% faster | Done |
 | 5 | CI on GitHub Actions (macOS) | Planned |
 | 6 | Natural-language → query, evaluated with a golden set | Stretch |

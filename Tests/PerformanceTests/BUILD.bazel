@@ -1,0 +1,14 @@
+load("@rules_swift//swift:swift_test.bzl", "swift_test")
+
+# "manual": excluded from `bazel test //...`; run explicitly with
+#   bazel test -c opt --test_env=TENANTLENS_PERF=1 //Tests/PerformanceTests
+swift_test(
+    name = "PerformanceTests",
+    size = "large",
+    srcs = glob(["*.swift"]),
+    tags = ["manual"],
+    deps = [
+        "//Sources/DataGen",
+        "//Sources/ETLCore",
+    ],
+)

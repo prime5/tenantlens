@@ -191,4 +191,18 @@ final class DashboardReconciliationTests: XCTestCase {
             XCTAssertEqual(found[p.label] ?? .nan, p.value, accuracy: Self.tolerance, "bar \(p.label)")
         }
     }
+
+    /// Memory of the APP process while tenants are switched repeatedly. A leak (e.g. a retain cycle
+    /// created on every refresh) shows as memory climbing iteration after iteration; a healthy app
+    /// stays flat. In Xcode, set a baseline on this test to make growth fail it.
+    func testTenantSwitchingMemoryStaysFlat() throws {
+        let app = launch(seed: Self.seed)
+        let options = XCTMeasureOptions()
+        options.iterationCount = 5
+        measure(metrics: [XCTMemoryMetric(application: app)], options: options) {
+            for _ in 0..<3 {
+                for tenant in Self.tenants { select(tenant, in: app) }
+            }
+        }
+    }
 }

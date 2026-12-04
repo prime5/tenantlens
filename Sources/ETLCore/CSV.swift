@@ -1,50 +1,67 @@
 import Foundation
 
 /// Minimal RFC-4180-style parser: quoted fields, escaped quotes (""), LF and CRLF.
+///
+/// Memory (Phase 4.5): the first version did `Array(text)`, turning the input into [Character].
+/// A Character is 16 bytes (it can hold a whole grapheme cluster), so a 12.7 MB file became a
+/// ~203 MB array before parsing started. This version walks `text.utf8` -- a view over the
+/// string's existing bytes, no copy -- and streams each row to a callback.
+/// Byte-level splitting is safe: the delimiters , " \r \n are ASCII, and UTF-8 guarantees an
+/// ASCII byte never appears inside a multi-byte character.
 public enum CSV {
-    public static func parse(_ text: String) -> [[String]] {
-        var rows: [[String]] = []
-        var row: [String] = []
-        var field = ""
-        var inQuotes = false
+    private static let quote = UInt8(ascii: "\"")
+    private static let comma = UInt8(ascii: ",")
+    private static let lf = UInt8(ascii: "\n")
+    private static let cr = UInt8(ascii: "\r")
 
-        // Swift gotcha: "\r\n" is a SINGLE Character (one grapheme cluster), so it needs its own case.
-        let chars = Array(text)
-        var i = 0
-        while i < chars.count {
-            let c = chars[i]
+    /// Calls `body` once per row. Return false from `body` to stop early (e.g. after the header).
+    public static func forEachRow(_ text: String, _ body: ([String]) throws -> Bool) rethrows {
+        var row: [String] = []
+        var field: [UInt8] = []
+        field.reserveCapacity(64)
+        var inQuotes = false
+        var pendingQuote = false   // inside quotes, just saw `"`: either an escaped "" or the closing quote
+
+        func endField() {
+            row.append(String(decoding: field, as: UTF8.self))
+            field.removeAll(keepingCapacity: true)   // reuse the buffer: no allocation per field
+        }
+
+        for b in text.utf8 {
             if inQuotes {
-                if c == "\"" {
-                    if i + 1 < chars.count && chars[i + 1] == "\"" {
-                        field.append("\"")
-                        i += 1
-                    } else {
-                        inQuotes = false
-                    }
+                if pendingQuote {
+                    pendingQuote = false
+                    if b == quote { field.append(quote); continue }   // "" -> literal quote
+                    inQuotes = false                                   // it was the closing quote; handle b below
+                } else if b == quote {
+                    pendingQuote = true
+                    continue
                 } else {
-                    field.append(c)
-                }
-            } else {
-                switch c {
-                case "\"": inQuotes = true
-                case ",":
-                    row.append(field)
-                    field = ""
-                case "\n", "\r\n":
-                    row.append(field)
-                    field = ""
-                    rows.append(row)
-                    row = []
-                case "\r": break
-                default: field.append(c)
+                    field.append(b)
+                    continue
                 }
             }
-            i += 1
+            switch b {
+            case quote: inQuotes = true
+            case comma: endField()
+            case lf:
+                endField()
+                if try !body(row) { return }
+                row.removeAll(keepingCapacity: true)
+            case cr: break
+            default: field.append(b)
+            }
         }
         if !field.isEmpty || !row.isEmpty {
-            row.append(field)
-            rows.append(row)
+            endField()
+            _ = try body(row)
         }
+    }
+
+    /// Whole table at once. Kept for tests and small inputs; the extractor streams instead.
+    public static func parse(_ text: String) -> [[String]] {
+        var rows: [[String]] = []
+        forEachRow(text) { rows.append($0); return true }
         return rows
     }
 }
@@ -60,22 +77,30 @@ public struct CSVExtractor: Extractor {
     public let text: String
     public init(text: String) { self.text = text }
 
-    /// Parses the text a second time; fine at this size, and keeps Extractor stateless.
+    /// Reads only the header row: the parser stops after the first row.
+    /// (The first version parsed the whole file here, so every pipeline run parsed it twice.)
     public func columns() throws -> [String] {
-        CSV.parse(text).first ?? []
+        var header: [String] = []
+        CSV.forEachRow(text) { header = $0; return false }
+        return header
     }
 
     public func extract() throws -> [Row] {
-        let table = CSV.parse(text)
-        guard let header = table.first else { return [] }
-        return table.dropFirst()
-            .filter { !($0.count == 1 && $0[0].isEmpty) }   // skip blank lines
-            .map { cells in
-                var r = Row()
-                for (i, h) in header.enumerated() {
-                    r[h] = .string(i < cells.count ? cells[i] : "")
-                }
-                return r
+        var header: [String]?
+        var rows: [Row] = []
+        CSV.forEachRow(text) { cells in
+            guard let names = header else {
+                header = cells
+                return true
             }
+            if cells.count == 1 && cells[0].isEmpty { return true }   // skip blank lines
+            var r = Row(minimumCapacity: names.count)
+            for (i, name) in names.enumerated() {
+                r[name] = .string(i < cells.count ? cells[i] : "")
+            }
+            rows.append(r)
+            return true
+        }
+        return rows
     }
 }

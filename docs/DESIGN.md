@@ -84,6 +84,22 @@ SwiftPM is the fast inner loop (`swift test`); Bazel is the build of record (`ba
 - **Chart marks**: read bar values directly when exposed; otherwise `XCTSkip` with the reason.
 - **Evidence**: a window screenshot per tenant, kept only on failure.
 
+## Phase 4.5: memory (measure, fix, guard)
+
+Benchmark: 300k orders (12.67 MB CSV), release build, `XCTMemoryMetric` + `XCTClockMetric`, 3 iterations.
+
+| | Parser peak | Parser time | Pipeline peak | Pipeline time |
+|---|---|---|---|---|
+| Before | ~273 MB | 0.364 s | ~294 MB | 1.85 s |
+| After | **~53 MB** (5.1x less) | **0.110 s** (3.3x faster) | ~310 MB (+5%) | **1.38 s** (25% faster) |
+
+- **Finding 1:** `Array(text)` turned the input into `[Character]`; a `Character` is 16 bytes, so 12.67 MB became ~203 MB (the first iteration's `Memory Physical` jump was 205,439 kB). **Fix:** parse `text.utf8` bytes in one streaming pass (safe because the delimiters are ASCII and UTF-8 never puts an ASCII byte inside a multi-byte character).
+- **Finding 2:** the schema check's `columns()` parsed the whole file to read one header row, so every run parsed twice. **Fix:** stop after the first row.
+- **Finding 3:** `DateParsing.calendar` was a computed property, building a new `Calendar` per row. **Fix:** a stored `static let` (time, not peak memory).
+- **Finding 4 (from the after-run): the pipeline's peak is not in the parser.** The parser's ~203 MB array was freed before the transform stages ran, so removing it did not lower the pipeline peak (~294 MB before, ~310 MB after). That peak comes from data held at the same time later on: each stage's input and output row arrays, per-row `[String: Value]` dictionaries, and the warehouse's primary-key index (one `[Value]` array per row). The +5% is not yet attributed; the leading suspect is `Row(minimumCapacity:)` in the extractor sizing every row's hash table up front.
+- **Not fixed (known):** per-row dictionaries and per-stage copies. Next step: fixed-layout row structs or a columnar layout, and streaming stages instead of whole-batch arrays.
+- **Guards:** weak-reference leak tests for `SQLiteWarehouse`, `SQLiteDB` and `Warehouse` (plus a test proving the check catches a deliberate retain cycle); a UI test measuring the app's memory under repeated tenant switching (`XCTMemoryMetric(application:)`).
+
 ## Honest notes
 
 - Phase 0+1 verified on macOS with both `swift test` and `bazel test //...`. Phase 2 code was written without a local compile; first action is `swift test`.

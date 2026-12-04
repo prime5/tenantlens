@@ -59,11 +59,13 @@ public struct Schema: Sendable {
 }
 
 public enum DateParsing {
-    private static var calendar: Calendar {
+    /// Built once. (It was a computed property, so every date parsed -- one per row -- built a
+    /// new Calendar: short-lived allocations that cost time, not peak memory.)
+    private static let calendar: Calendar = {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "UTC")!
         return c
-    }
+    }()
 
     /// Strict `yyyy-MM-dd` (UTC). Returns nil for impossible dates such as 2026-02-31
     /// or 2026-13-45, which Calendar would otherwise silently roll over.

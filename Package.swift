@@ -44,6 +44,13 @@ let package = Package(
             path: "Tests/WarehouseSQLiteTests",
             exclude: ["BUILD.bazel"]
         ),
+        // Opt-in benchmarks: TENANTLENS_PERF=1 swift test -c release --filter PerformanceTests
+        .testTarget(
+            name: "PerformanceTests",
+            dependencies: ["ETLCore", "DataGen"],
+            path: "Tests/PerformanceTests",
+            exclude: ["BUILD.bazel"]
+        ),
         .testTarget(
             name: "DashboardCoreTests",
             dependencies: ["DashboardCore", "DataGen", "ETLCore"],
